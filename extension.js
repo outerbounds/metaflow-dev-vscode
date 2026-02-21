@@ -33,12 +33,13 @@ async function runPythonCommand(scriptName) {
 
   const filePath = doc.fileName;
   const fileDir = path.dirname(filePath);
+  const pythonCmd = 'python'; // easier to adapt across enviroments
 
   let command = '';
   if (scriptName == 'spin_func')
-    command = `python ${filePath} spin ${funcName}`;
+    command = `${pythonCmd} ${filePath} spin ${funcName}`;
   else
-    command = `python ${filePath} run`;
+    command = `${pythonCmd} ${filePath} run`;
 
   // Reuse or create a single shared terminal
   if (!sharedTerminal || sharedTerminal.exitStatus !== undefined) {
