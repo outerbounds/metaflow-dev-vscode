@@ -49,11 +49,15 @@ async function runPythonCommand(scriptName) {
   sharedTerminal.sendText(`cd "${fileDir}"`);
   sharedTerminal.sendText(command);
 
-  /*
-  vscode.window.showInformationMessage(
-    `${scriptName.toUpperCase()}: ${funcName} from ${path.basename(filePath)}`
-  );
-  */
+  // Optional notification (disabled by default)
+  const config = vscode.workspace.getConfiguration('metaflow');
+  const showNotifications = config.get('showNotifications', false);
+
+  if (showNotifications) {
+    vscode.window.showInformationMessage(
+      `Metaflow: running ${funcName} from ${path.basename(filePath)}`
+    );
+  }
 }
 
 function activate(context) {

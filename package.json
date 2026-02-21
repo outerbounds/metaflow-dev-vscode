@@ -35,6 +35,16 @@
         "key": "ctrl+alt+s",
         "when": "editorLangId == python"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Metaflow Dev",
+      "properties": {
+        "metaflow.showNotifications": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show notifications when running Metaflow commands"
+        }
+      }
+    }
   }
 }
