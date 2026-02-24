@@ -56,6 +56,53 @@ async function runPythonCommand(scriptName) {
   */
 }
 
+/**
+ * Runs spin for a specific step name, invoked from the CodeLens button.
+ */
+async function spinStep(stepName, filePath) {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+  await doc.save();
+  const fileDir = path.dirname(filePath);
+  if (!sharedTerminal || sharedTerminal.exitStatus !== undefined) {
+    sharedTerminal = vscode.window.createTerminal('Metaflow Runner');
+  }
+  sharedTerminal.show();
+  sharedTerminal.sendText(`cd "${fileDir}"`);
+  sharedTerminal.sendText(`python ${filePath} spin ${stepName}`);
+}
+
+/**
+ * Scans the document and places a "⟳ Spin" CodeLens above every @step method.
+ */
+class MetaflowCodeLensProvider {
+  provideCodeLenses(document) {
+    const codeLenses = [];
+    const { lineCount } = document;
+
+    for (let i = 0; i < lineCount; i++) {
+      if (document.lineAt(i).text.trim() !== '@step') continue;
+
+      // Look past other decorators/blanks/comments to find the def line
+      for (let j = i + 1; j < lineCount && j <= i + 10; j++) {
+        const nextText = document.lineAt(j).text.trim();
+        if (nextText === '' || nextText.startsWith('#') || nextText.startsWith('@')) continue;
+
+        const match = nextText.match(/^(?:async\s+)?def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/);
+        if (match) {
+          codeLenses.push(new vscode.CodeLens(new vscode.Range(j, 0, j, 0), {
+            title: '⟳ Spin',
+            command: 'extension.spinStep',
+            arguments: [match[1], document.fileName]
+          }));
+        }
+        break;
+      }
+    }
+
+    return codeLenses;
+  }
+}
+
 function activate(context) {
   const runCmd = vscode.commands.registerCommand(
     'extension.runPythonFunction',
@@ -67,7 +114,17 @@ function activate(context) {
     () => runPythonCommand('spin_func')
   );
 
-  context.subscriptions.push(runCmd, spinCmd);
+  const spinStepCmd = vscode.commands.registerCommand(
+    'extension.spinStep',
+    (stepName, filePath) => spinStep(stepName, filePath)
+  );
+
+  const codeLensProvider = vscode.languages.registerCodeLensProvider(
+    { language: 'python', scheme: 'file' },
+    new MetaflowCodeLensProvider()
+  );
+
+  context.subscriptions.push(runCmd, spinCmd, spinStepCmd, codeLensProvider);
 }
 
 function deactivate() {
