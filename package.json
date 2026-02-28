@@ -3,10 +3,14 @@
   "displayName": "Run and Spin Metaflow",
   "version": "0.0.7",
   "publisher": "local",
-  "engines": { "vscode": "^1.80.0" },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
   "activationEvents": [
     "onCommand:extension.runPythonFunction",
-    "onCommand:extension.spinPythonFunction"
+    "onCommand:extension.spinPythonFunction",
+    "onCommand:extension.generateDebugConfig",
+    "onDebugInitialConfigurations"
   ],
   "repository": {
     "type": "git",
@@ -22,6 +26,10 @@
       {
         "command": "extension.spinPythonFunction",
         "title": "Spin the current step"
+      },
+      {
+        "command": "extension.generateDebugConfig",
+        "title": "Metaflow: Generate Debug Config"
       }
     ],
     "keybindings": [
