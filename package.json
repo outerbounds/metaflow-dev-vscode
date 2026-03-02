@@ -1,40 +1,84 @@
 {
   "name": "metaflow-dev",
-  "displayName": "Run and Spin Metaflow",
-  "version": "0.0.7",
-  "publisher": "local",
-  "engines": { "vscode": "^1.80.0" },
-  "activationEvents": [
-    "onCommand:extension.runPythonFunction",
-    "onCommand:extension.spinPythonFunction"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/outerbounds/metaflow-dev-vscode"
+  "displayName": "Metaflow Dev Tools",
+  "description": "Shortcuts and tools for Metaflow development in VS Code",
+  "version": "0.0.8",
+  "publisher": "nandinisaagar",
+  "engines": {
+    "vscode": "^1.75.0"
   },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
   "main": "./extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "metaflow-explorer",
+          "title": "Metaflow",
+          "icon": "$(rocket)"
+        }
+      ]
+    },
+    "views": {
+      "metaflow-explorer": [
+        {
+          "id": "metaflow.stepOutline",
+          "name": "Step Outline"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "extension.runPythonFunction",
-        "title": "Run a flow"
+        "title": "Metaflow: Run Current Step"
       },
       {
         "command": "extension.spinPythonFunction",
-        "title": "Spin the current step"
+        "title": "Metaflow: Spin Current Step"
+      },
+      {
+        "command": "metaflow.goToStep",
+        "title": "Metaflow: Go to Step"
+      },
+      {
+        "command": "metaflow.refreshEntry",
+        "title": "Refresh",
+        "icon": "$(refresh)"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "metaflow.refreshEntry",
+          "when": "view == metaflow.stepOutline",
+          "group": "navigation"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "extension.runPythonFunction",
         "key": "ctrl+alt+r",
-        "when": "editorLangId == python"
+        "mac": "cmd+alt+r"
       },
       {
         "command": "extension.spinPythonFunction",
         "key": "ctrl+alt+s",
-        "when": "editorLangId == python"
+        "mac": "cmd+alt+s"
       }
     ]
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "pretest": "npm run lint",
+    "test": "node ./test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0",
+    "@types/node": "16.x",
+    "eslint": "^8.34.0"
   }
 }
