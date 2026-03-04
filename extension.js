@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
+const { analyzeMetaflowFlow } = require('./metaflowDiagnostics');
 
 let sharedTerminal = null;
 
@@ -56,6 +57,38 @@ async function runPythonCommand(scriptName) {
   */
 }
 
+function refreshMetaflowDiagnostics(document, collection) {
+  if (!document || document.languageId !== 'python') {
+    return;
+  }
+
+  const text = document.getText();
+  const rawDiagnostics = analyzeMetaflowFlow(text);
+
+  const diagnostics = rawDiagnostics.map((d) => {
+    const range = new vscode.Range(
+      new vscode.Position(d.startLine, d.startChar),
+      new vscode.Position(d.endLine, d.endChar)
+    );
+
+    let severity = vscode.DiagnosticSeverity.Warning;
+    if (d.severity === 'error') {
+      severity = vscode.DiagnosticSeverity.Error;
+    } else if (d.severity === 'info') {
+      severity = vscode.DiagnosticSeverity.Information;
+    }
+
+    const diag = new vscode.Diagnostic(range, d.message, severity);
+    diag.source = 'metaflow-dev';
+    if (d.code) {
+      diag.code = d.code;
+    }
+    return diag;
+  });
+
+  collection.set(document.uri, diagnostics);
+}
+
 function activate(context) {
   const runCmd = vscode.commands.registerCommand(
     'extension.runPythonFunction',
@@ -67,7 +100,31 @@ function activate(context) {
     () => runPythonCommand('spin_func')
   );
 
-  context.subscriptions.push(runCmd, spinCmd);
+  const diagnosticCollection = vscode.languages.createDiagnosticCollection(
+    'metaflow-flow'
+  );
+
+  context.subscriptions.push(runCmd, spinCmd, diagnosticCollection);
+
+  context.subscriptions.push(
+    vscode.workspace.onDidOpenTextDocument((doc) =>
+      refreshMetaflowDiagnostics(doc, diagnosticCollection)
+    ),
+    vscode.workspace.onDidChangeTextDocument((event) =>
+      refreshMetaflowDiagnostics(event.document, diagnosticCollection)
+    ),
+    vscode.workspace.onDidSaveTextDocument((doc) =>
+      refreshMetaflowDiagnostics(doc, diagnosticCollection)
+    ),
+    vscode.workspace.onDidCloseTextDocument((doc) =>
+      diagnosticCollection.delete(doc.uri)
+    )
+  );
+
+  const editor = vscode.window.activeTextEditor;
+  if (editor && editor.document.languageId === 'python') {
+    refreshMetaflowDiagnostics(editor.document, diagnosticCollection);
+  }
 }
 
 function deactivate() {
