@@ -3,8 +3,11 @@
   "displayName": "Run and Spin Metaflow",
   "version": "0.0.7",
   "publisher": "local",
-  "engines": { "vscode": "^1.80.0" },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
   "activationEvents": [
+    "onLanguage:python",
     "onCommand:extension.runPythonFunction",
     "onCommand:extension.spinPythonFunction"
   ],
@@ -36,5 +39,11 @@
         "when": "editorLangId == python"
       }
     ]
+  },
+  "scripts": {
+    "test": "mocha test/**/*.test.js"
+  },
+  "devDependencies": {
+    "mocha": "^11.7.5"
   }
 }

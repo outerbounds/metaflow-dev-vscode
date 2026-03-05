@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
+const { createDecoratorHoverProvider } = require('./src/hoverProvider');
 
 let sharedTerminal = null;
 
@@ -67,7 +68,13 @@ function activate(context) {
     () => runPythonCommand('spin_func')
   );
 
-  context.subscriptions.push(runCmd, spinCmd);
+  // Register the hover provider for Metaflow decorators in Python files
+  const hoverProvider = vscode.languages.registerHoverProvider(
+    { language: 'python', scheme: 'file' },
+    createDecoratorHoverProvider()
+  );
+
+  context.subscriptions.push(runCmd, spinCmd, hoverProvider);
 }
 
 function deactivate() {
