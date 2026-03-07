@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
+const { registerDiagnostics } = require('./diagnostics');
 
 let sharedTerminal = null;
 
@@ -57,6 +58,7 @@ async function runPythonCommand(scriptName) {
 }
 
 function activate(context) {
+  registerDiagnostics(context);
   const runCmd = vscode.commands.registerCommand(
     'extension.runPythonFunction',
     () => runPythonCommand('run_func')

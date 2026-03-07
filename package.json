@@ -1,12 +1,13 @@
 {
   "name": "metaflow-dev",
   "displayName": "Run and Spin Metaflow",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "publisher": "local",
   "engines": { "vscode": "^1.80.0" },
   "activationEvents": [
     "onCommand:extension.runPythonFunction",
-    "onCommand:extension.spinPythonFunction"
+    "onCommand:extension.spinPythonFunction",
+    "onLanguage:python"
   ],
   "repository": {
     "type": "git",
