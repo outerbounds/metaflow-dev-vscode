@@ -44,6 +44,77 @@ function collectSteps(lines, flows) {
   }
 }
 
+// replace comment text with spaces to preserve character offsets
+function stripPythonCommentPreserveLength(line) {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+
+    if (escaped) { escaped = false; continue; }
+    if ((inSingle || inDouble) && ch === '\\') { escaped = true; continue; }
+    if (!inDouble && ch === "'") { inSingle = !inSingle; continue; }
+    if (!inSingle && ch === '"') { inDouble = !inDouble; continue; }
+
+    if (!inSingle && !inDouble && ch === '#') {
+      return line.slice(0, i) + ' '.repeat(line.length - i);
+    }
+  }
+  return line;
+}
+
+// map a character offset in joined bodyText back to original line + col
+function resolveRefPosition(lines, defLine, bodyText, searchHint, refName) {
+  const pattern = new RegExp(`self\\.${refName}\\b`);
+  const slice = bodyText.slice(searchHint);
+  const idx = slice.search(pattern);
+  if (idx === -1) return null;
+  const absIdx = searchHint + idx;
+  const before = bodyText.slice(0, absIdx);
+  const lineOffset = before.split('\n').length - 1;
+  const actualLine = defLine + lineOffset;
+  const lastNewline = before.lastIndexOf('\n');
+  const col = absIdx - lastNewline - 1 + 'self.'.length;
+  return { line: actualLine, col };
+}
+
+// find all self.next() calls in each step body, including multiple calls in if/else branches
+function scanNextCalls(lines, steps) {
+  for (const stepName of Object.keys(steps)) {
+    const defLine = steps[stepName].line;
+    const defIndent = lines[defLine].match(/^(\s*)/)[1].length;
+
+    let endLine = lines.length;
+    for (let l = defLine + 1; l < lines.length; l++) {
+      const trimmed = lines[l].trim();
+      if (trimmed === '') continue;
+      if (lines[l].match(/^(\s*)/)[1].length <= defIndent) { endLine = l; break; }
+    }
+
+    const bodyText = lines
+      .slice(defLine, endLine)
+      .map(stripPythonCommentPreserveLength)
+      .join('\n');
+
+    const nextRe = /self\.next\s*\(([^)]+)\)/g;
+    let match;
+    while ((match = nextRe.exec(bodyText)) !== null) {
+      steps[stepName].hasNext = true;
+      const args = match[1].split(',').map(a => a.trim());
+      for (const arg of args) {
+        if (arg.includes('=')) continue; // skip foreach=, condition= etc
+        const methodRef = arg.match(/^self\.(\w+)$/);
+        if (!methodRef) continue;
+        const refName = methodRef[1];
+        const pos = resolveRefPosition(lines, defLine, bodyText, match.index, refName);
+        if (pos) steps[stepName].nextCalls.push({ name: refName, line: pos.line, col: pos.col });
+      }
+    }
+  }
+}
+
 function analyzeFlow(doc, collection) {
   if (doc.languageId !== 'python') {
     collection.delete(doc.uri);
@@ -56,6 +127,9 @@ function analyzeFlow(doc, collection) {
   if (flows.length === 0) { collection.set(doc.uri, []); return; }
 
   collectSteps(lines, flows);
+  for (const flow of flows) {
+    scanNextCalls(lines, flow.steps);
+  }
 
   collection.set(doc.uri, []);
 }
