@@ -14,6 +14,21 @@
   },
   "main": "./extension.js",
   "contributes": {
+    "configuration": {
+      "title": "Metaflow",
+      "properties": {
+        "metaflow.pythonPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the Python interpreter that has Metaflow installed. Leave empty to use VS Code's selected Python interpreter, then fall back to `python`. Example: `/home/user/.venv/bin/python` or the path printed by `metaflow-dev shell --print-python`."
+        },
+        "metaflow.serviceUrl": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "URL of the Metaflow metadata service. When set, `METAFLOW_DEFAULT_METADATA=service` and `METAFLOW_SERVICE_URL` are injected into the runner terminal so runs appear in the UI. Example: `http://localhost:8080`."
+        }
+      }
+    },
     "commands": [
       {
         "command": "extension.runPythonFunction",
