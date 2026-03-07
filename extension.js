@@ -4,6 +4,35 @@ const path = require('path');
 let sharedTerminal = null;
 
 /**
+ * Resolves the Python executable to use, in priority order:
+ *  1. metaflow.pythonPath setting (explicit user override)
+ *  2. VS Code Python extension's active interpreter
+ *  3. 'python' (system fallback)
+ */
+async function resolvePythonPath() {
+  // 1. Explicit setting
+  const cfg = vscode.workspace.getConfiguration('metaflow');
+  const explicit = cfg.get('pythonPath');
+  if (explicit && explicit.trim()) return explicit.trim();
+
+  // 2. VS Code Python extension interpreter
+  try {
+    const pyExt = vscode.extensions.getExtension('ms-python.python');
+    if (pyExt) {
+      if (!pyExt.isActive) await pyExt.activate();
+      // pythonPath API works across Python extension versions
+      const details = pyExt.exports?.settings?.getExecutionDetails?.();
+      if (details?.execCommand?.[0]) return details.execCommand[0];
+    }
+  } catch (_) {
+    // Python extension not available or API changed — fall through
+  }
+
+  // 3. Fallback
+  return 'python';
+}
+
+/**
  * Core function to detect the current Python function name and run a script.
  */
 async function runPythonCommand(scriptName) {
@@ -34,15 +63,35 @@ async function runPythonCommand(scriptName) {
   const filePath = doc.fileName;
   const fileDir = path.dirname(filePath);
 
+  const pythonExe = await resolvePythonPath();
+
   let command = '';
   if (scriptName == 'spin_func')
-    command = `python ${filePath} spin ${funcName}`;
+    command = `"${pythonExe}" "${filePath}" spin ${funcName}`;
   else
-    command = `python ${filePath} run`;
+    command = `"${pythonExe}" "${filePath}" run`;
 
-  // Reuse or create a single shared terminal
-  if (!sharedTerminal || sharedTerminal.exitStatus !== undefined) {
-    sharedTerminal = vscode.window.createTerminal('Metaflow Runner');
+  // Build terminal env: inject metadata service vars if serviceUrl is configured
+  const serviceUrl = vscode.workspace.getConfiguration('metaflow').get('serviceUrl');
+  const terminalEnv = {};
+  if (serviceUrl && serviceUrl.trim()) {
+    terminalEnv['METAFLOW_DEFAULT_METADATA'] = 'service';
+    terminalEnv['METAFLOW_SERVICE_URL'] = serviceUrl.trim();
+  }
+
+  // Reuse or create a single shared terminal (recreate if env changed)
+  const needsNewTerminal =
+    !sharedTerminal ||
+    sharedTerminal.exitStatus !== undefined ||
+    sharedTerminal._metaflowServiceUrl !== (serviceUrl || '');
+
+  if (needsNewTerminal) {
+    if (sharedTerminal) sharedTerminal.dispose();
+    sharedTerminal = vscode.window.createTerminal({
+      name: 'Metaflow Runner',
+      env: Object.keys(terminalEnv).length ? terminalEnv : undefined
+    });
+    sharedTerminal._metaflowServiceUrl = serviceUrl || '';
   }
 
   sharedTerminal.show();
