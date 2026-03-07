@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 
-// handles class X(FlowSpec), class X(Base, FlowSpec), class X(metaflow.FlowSpec)
+// handle class X(FlowSpec), class X(Base, FlowSpec), class X(metaflow.FlowSpec)
 function findFlowClasses(lines) {
   const flows = [];
   for (let i = 0; i < lines.length; i++) {
@@ -13,7 +13,7 @@ function findFlowClasses(lines) {
   return flows;
 }
 
-// assigns each @step to the nearest FlowSpec class above it,
+// assign each @step to the nearest FlowSpec class above it,
 // bounded by class body so steps in non-flow classes dont bleed in
 function collectSteps(lines, flows) {
   const classLines = [];
