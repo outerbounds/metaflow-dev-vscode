@@ -115,6 +115,14 @@ function scanNextCalls(lines, steps) {
   }
 }
 
+// create a diagnostic with metaflow as source for Problems panel
+function makeDiag(line, startChar, endChar, message, severity) {
+  const range = new vscode.Range(line, startChar, line, endChar);
+  const diag = new vscode.Diagnostic(range, message, severity);
+  diag.source = 'metaflow';
+  return diag;
+}
+
 function analyzeFlow(doc, collection) {
   if (doc.languageId !== 'python') {
     collection.delete(doc.uri);
@@ -122,16 +130,76 @@ function analyzeFlow(doc, collection) {
   }
 
   const lines = doc.getText().split('\n');
+  const diagnostics = [];
 
   const flows = findFlowClasses(lines);
   if (flows.length === 0) { collection.set(doc.uri, []); return; }
 
   collectSteps(lines, flows);
   for (const flow of flows) {
-    scanNextCalls(lines, flow.steps);
+    const steps = flow.steps;
+    const stepNames = Object.keys(steps);
+
+    scanNextCalls(lines, steps);
+
+    // missing start or end: will crash at runtime
+    for (const required of ['start', 'end']) {
+      if (!steps[required]) {
+        const len = lines[flow.classLine].length;
+        diagnostics.push(makeDiag(flow.classLine, 0, len,
+          `Flow '${flow.name}' is missing a '${required}' step.`,
+          vscode.DiagnosticSeverity.Error));
+      }
+    }
+
+    // self.next() pointing at a method that isn't a @step
+    for (const stepName of stepNames) {
+      for (const nc of steps[stepName].nextCalls) {
+        if (!steps[nc.name]) {
+          diagnostics.push(makeDiag(nc.line, nc.col, nc.col + nc.name.length,
+            `self.next() references '${nc.name}', which is not a @step method.`,
+            vscode.DiagnosticSeverity.Error));
+        }
+      }
+    }
+
+    // step has no self.next() at all
+    for (const stepName of stepNames) {
+      if (stepName === 'end') continue;
+      if (!steps[stepName].hasNext) {
+        const l = steps[stepName].line;
+        const col = lines[l].indexOf(stepName);
+        diagnostics.push(makeDiag(l, col, col + stepName.length,
+          `Step '${stepName}' is missing a self.next() call.`,
+          vscode.DiagnosticSeverity.Warning));
+      }
+    }
+
+    // unreachable steps via BFS from start
+    if (steps['start']) {
+      const reachable = new Set();
+      const queue = ['start'];
+      while (queue.length) {
+        const cur = queue.shift();
+        if (reachable.has(cur)) continue;
+        reachable.add(cur);
+        for (const nc of (steps[cur]?.nextCalls || [])) {
+          if (steps[nc.name] && !reachable.has(nc.name)) queue.push(nc.name);
+        }
+      }
+      for (const stepName of stepNames) {
+        if (!reachable.has(stepName)) {
+          const l = steps[stepName].line;
+          const col = lines[l].indexOf(stepName);
+          diagnostics.push(makeDiag(l, col, col + stepName.length,
+            `Step '${stepName}' is not reachable from 'start'.`,
+            vscode.DiagnosticSeverity.Warning));
+        }
+      }
+    }
   }
 
-  collection.set(doc.uri, []);
+  collection.set(doc.uri, diagnostics);
 }
 
 function registerDiagnostics(context) {
