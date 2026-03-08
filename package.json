@@ -5,6 +5,7 @@
   "publisher": "local",
   "engines": { "vscode": "^1.80.0" },
   "activationEvents": [
+    "onLanguage:python",
     "onCommand:extension.runPythonFunction",
     "onCommand:extension.spinPythonFunction"
   ],
