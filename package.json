@@ -1,12 +1,14 @@
 {
   "name": "metaflow-dev",
   "displayName": "Run and Spin Metaflow",
-  "version": "0.0.7",
+  "version": "0.1.0",
   "publisher": "local",
   "engines": { "vscode": "^1.80.0" },
   "activationEvents": [
     "onCommand:extension.runPythonFunction",
-    "onCommand:extension.spinPythonFunction"
+    "onCommand:extension.spinPythonFunction",
+    "onCommand:extension.showDagView",
+    "onLanguage:python"
   ],
   "repository": {
     "type": "git",
@@ -22,6 +24,11 @@
       {
         "command": "extension.spinPythonFunction",
         "title": "Spin the current step"
+      },
+      {
+        "command": "extension.showDagView",
+        "title": "Metaflow: Show DAG",
+        "icon": "$(type-hierarchy)"
       }
     ],
     "keybindings": [
@@ -33,6 +40,11 @@
       {
         "command": "extension.spinPythonFunction",
         "key": "ctrl+alt+s",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "extension.showDagView",
+        "key": "ctrl+alt+d",
         "when": "editorLangId == python"
       }
     ]
