@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Metaflow DAG</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #1e1e2e;
+      color: #cdd6f4;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #header {
+      padding: 10px 16px;
+      background: #181825;
+      border-bottom: 1px solid #313244;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    #header .logo {
+      font-size: 18px;
+      font-weight: 700;
+      color: #cba6f7;
+      letter-spacing: -0.5px;
+    }
+
+    #header .filename {
+      font-size: 13px;
+      color: #6c7086;
+      font-weight: 400;
+    }
+
+    #legend {
+      display: flex;
+      gap: 14px;
+      margin-left: auto;
+      font-size: 11px;
+      color: #6c7086;
+      align-items: center;
+    }
+
+    .legend-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    #hint {
+      font-size: 11px;
+      color: #45475a;
+      padding: 5px 16px;
+      background: #181825;
+      border-bottom: 1px solid #313244;
+      flex-shrink: 0;
+    }
+
+    #svg-container {
+      flex: 1;
+      overflow: hidden;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .node-group { cursor: pointer; }
+
+    .node-group:hover rect {
+      filter: brightness(1.25);
+    }
+
+    .node-label {
+      font-size: 13px;
+      font-weight: 600;
+      fill: white;
+      pointer-events: none;
+      dominant-baseline: middle;
+      text-anchor: middle;
+    }
+
+    .edge-path {
+      fill: none;
+      stroke: #585b70;
+      stroke-width: 2;
+      marker-end: url(#arrowhead);
+    }
+
+    #error-msg {
+      display: none;
+      padding: 24px;
+      color: #f38ba8;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    #empty-msg {
+      display: none;
+      padding: 24px;
+      color: #6c7086;
+      font-size: 13px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <span class="logo">⚡ Metaflow DAG</span>
+    <span class="filename" id="filename-label">–</span>
+    <div id="legend">
+      <span><span class="legend-dot" style="background:#a6e3a1;"></span>start / end</span>
+      <span><span class="legend-dot" style="background:#89b4fa;"></span>step</span>
+      <span><span class="legend-dot" style="background:#fab387;"></span>join</span>
+    </div>
+  </div>
+  <div id="hint">Click a node to jump to that step in the editor</div>
+  <div id="error-msg"></div>
+  <div id="empty-msg">No Metaflow FlowSpec found in this file.</div>
+  <div id="svg-container">
+    <svg id="dag-svg">
+      <defs>
+        <marker id="arrowhead" viewBox="0 -5 10 10"
+                refX="30" refY="0"
+                markerWidth="6" markerHeight="6"
+                orient="auto">
+          <path d="M0,-5L10,0L0,5" fill="#585b70" />
+        </marker>
+      </defs>
+      <g id="dag-root"></g>
+    </svg>
+  </div>
+
+  <script>
+    const vscode = acquireVsCodeApi();
+
+    const NODE_W = 130;
+    const NODE_H = 44;
+    const LEVEL_SEP = 110;  // vertical distance between BFS levels
+    const NODE_SEP = 160;   // horizontal distance between sibling nodes
+
+    // Color by role
+    function nodeColor(name, steps) {
+      if (name === 'start' || name === 'end') return '#a6e3a1';
+      // Detect join: has 2+ incoming edges
+      const incomingCount = {};
+      steps.edges && steps.edges.forEach(([, to]) => {
+        incomingCount[to] = (incomingCount[to] || 0) + 1;
+      });
+      if (incomingCount[name] >= 2) return '#fab387';
+      return '#89b4fa';
+    }
+
+    function nodeTextColor(name, steps) {
+      return '#1e1e2e';
+    }
+
+    /**
+     * Compute (x, y) positions using BFS level assignment.
+     * Returns Map<stepName, {x, y, level}>
+     */
+    function computeLayout(steps, edges) {
+      if (!steps || steps.length === 0) return new Map();
+
+      // Build adjacency
+      const adj = {};
+      const inDeg = {};
+      steps.forEach(s => { adj[s] = []; inDeg[s] = 0; });
+      edges.forEach(([f, t]) => {
+        if (adj[f]) adj[f].push(t);
+        if (t in inDeg) inDeg[t]++;
+      });
+
+      // BFS level assignment
+      const level = {};
+      const roots = steps.filter(s => inDeg[s] === 0);
+      if (roots.length === 0) roots.push(steps[0]); // fallback
+
+      const queue = [...roots];
+      roots.forEach(r => level[r] = 0);
+
+      while (queue.length) {
+        const cur = queue.shift();
+        (adj[cur] || []).forEach(nbr => {
+          const newLevel = level[cur] + 1;
+          if (!(nbr in level) || level[nbr] < newLevel) {
+            level[nbr] = newLevel;
+            queue.push(nbr);
+          }
+        });
+      }
+
+      // Assign missing levels
+      let maxLevel = 0;
+      steps.forEach(s => {
+        if (!(s in level)) level[s] = 0;
+        if (level[s] > maxLevel) maxLevel = level[s];
+      });
+
+      // Group by level
+      const byLevel = {};
+      steps.forEach(s => {
+        const lv = level[s];
+        if (!byLevel[lv]) byLevel[lv] = [];
+        byLevel[lv].push(s);
+      });
+
+      const positions = new Map();
+      Object.entries(byLevel).forEach(([lv, nodes]) => {
+        const totalW = (nodes.length - 1) * NODE_SEP;
+        nodes.forEach((name, idx) => {
+          const x = idx * NODE_SEP - totalW / 2;
+          const y = parseInt(lv) * LEVEL_SEP;
+          positions.set(name, { x, y, level: parseInt(lv) });
+        });
+      });
+
+      return positions;
+    }
+
+    function render(data) {
+      const errorEl = document.getElementById('error-msg');
+      const emptyEl = document.getElementById('empty-msg');
+      const svgContainer = document.getElementById('svg-container');
+      const fileLabel = document.getElementById('filename-label');
+
+      fileLabel.textContent = data.fileName || '';
+
+      if (data.error) {
+        errorEl.style.display = 'block';
+        errorEl.textContent = '⚠ ' + data.error;
+        emptyEl.style.display = 'none';
+        svgContainer.style.display = 'none';
+        return;
+      }
+
+      errorEl.style.display = 'none';
+
+      if (!data.steps || data.steps.length === 0) {
+        emptyEl.style.display = 'block';
+        svgContainer.style.display = 'none';
+        return;
+      }
+
+      emptyEl.style.display = 'none';
+      svgContainer.style.display = 'block';
+
+      const svg = d3.select('#dag-svg');
+      const root = d3.select('#dag-root');
+      root.selectAll('*').remove();
+
+      const positions = computeLayout(data.steps, data.edges || []);
+
+      // Shift so everything is centred at (0,0) then translate to centre of SVG
+      const xs = [...positions.values()].map(p => p.x);
+      const ys = [...positions.values()].map(p => p.y);
+      const minX = Math.min(...xs) - NODE_W / 2 - 20;
+      const maxX = Math.max(...xs) + NODE_W / 2 + 20;
+      const minY = Math.min(...ys) - NODE_H / 2 - 20;
+      const maxY = Math.max(...ys) + NODE_H / 2 + 20;
+      const graphW = maxX - minX;
+      const graphH = maxY - minY;
+
+      const svgEl = document.getElementById('dag-svg');
+      const vw = svgEl.clientWidth;
+      const vh = svgEl.clientHeight;
+
+      const scale = Math.min(1.0, Math.min(vw / graphW, vh / graphH) * 0.9);
+      const tx = vw / 2 - (minX + graphW / 2) * scale;
+      const ty = vh / 2 - (minY + graphH / 2) * scale;
+
+      root.attr('transform', `translate(${tx},${ty}) scale(${scale})`);
+
+      // Draw edges
+      (data.edges || []).forEach(([from, to]) => {
+        const fp = positions.get(from);
+        const tp = positions.get(to);
+        if (!fp || !tp) return;
+
+        // Bezier curve: start from bottom-center of from, arrive at top-center of to
+        const x1 = fp.x, y1 = fp.y + NODE_H / 2;
+        const x2 = tp.x, y2 = tp.y - NODE_H / 2;
+        const cy1 = y1 + LEVEL_SEP * 0.4;
+        const cy2 = y2 - LEVEL_SEP * 0.4;
+
+        root.append('path')
+          .attr('class', 'edge-path')
+          .attr('d', `M${x1},${y1} C${x1},${cy1} ${x2},${cy2} ${x2},${y2}`);
+      });
+
+      // Draw nodes
+      data.steps.forEach(name => {
+        const pos = positions.get(name);
+        if (!pos) return;
+
+        const color = nodeColor(name, data);
+        const g = root.append('g')
+          .attr('class', 'node-group')
+          .attr('transform', `translate(${pos.x - NODE_W / 2},${pos.y - NODE_H / 2})`)
+          .on('click', () => {
+            vscode.postMessage({ command: 'navigateToStep', step: name });
+          });
+
+        // Pill/rounded rect
+        g.append('rect')
+          .attr('width', NODE_W)
+          .attr('height', NODE_H)
+          .attr('rx', 10)
+          .attr('ry', 10)
+          .attr('fill', color)
+          .attr('stroke', '#313244')
+          .attr('stroke-width', 2);
+
+        g.append('text')
+          .attr('class', 'node-label')
+          .attr('x', NODE_W / 2)
+          .attr('y', NODE_H / 2)
+          .attr('fill', nodeTextColor(name, data))
+          .text(name);
+      });
+    }
+
+    // Listen for messages from the extension host
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (msg.command === 'renderDag') {
+        render(msg.data);
+      }
+    });
+  </script>
+</body>
+</html>
