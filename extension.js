@@ -1,59 +1,100 @@
 const vscode = require('vscode');
 const path = require('path');
+const { validateEditorForFlowCommands, reportFlowInspectFailure } = require('./flowDetection');
+const { inspectFlowFile, promptForParameters } = require('./parameterPrompt');
+const { buildRunCommand, quoteForTerminal, detectShellType } = require('./buildRunCommand');
 
 let sharedTerminal = null;
 
+function getShellType() {
+  return detectShellType(vscode.env.shell);
+}
+
+function getOrCreateTerminal() {
+  if (!sharedTerminal || sharedTerminal.exitStatus !== undefined) {
+    sharedTerminal = vscode.window.createTerminal('Metaflow Runner');
+  }
+  return sharedTerminal;
+}
+
+function sendToTerminal(fileDir, command) {
+  const shell = getShellType();
+  const terminal = getOrCreateTerminal();
+  terminal.show();
+  terminal.sendText(`cd ${quoteForTerminal(fileDir, shell)}`);
+  terminal.sendText(command);
+}
+
 /**
- * Core function to detect the current Python function name and run a script.
+ * Find the nearest enclosing Python function name above the cursor.
  */
-async function runPythonCommand(scriptName) {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) return;
-
-  const doc = editor.document;
-  await doc.save();
-
-  const cursorLine = editor.selection.active.line;
-
-  // Find the nearest "def"/"async def" above cursor
-  let funcName = null;
-  for (let i = cursorLine; i >= 0; i--) {
+function findEnclosingFunction(doc, line) {
+  for (let i = line; i >= 0; i--) {
     const lineText = doc.lineAt(i).text.trim();
     const match = lineText.match(/^(?:async\s+def|def)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/);
-    if (match) {
-      funcName = match[1];
-      break;
-    }
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/**
+ * @param {import('vscode').TextDocument} doc
+ * @param {{ parameters: Array<Record<string, unknown>> }} inspectResult
+ */
+async function runFlow(doc, inspectResult) {
+  const filePath = doc.fileName;
+  const fileDir = path.dirname(filePath);
+  const shell = getShellType();
+
+  const params = inspectResult.parameters || [];
+  let flagArgs = [];
+
+  if (params.length > 0) {
+    const values = await promptForParameters(params);
+    if (values === null) return;
+    flagArgs = values;
   }
 
+  try {
+    const command = buildRunCommand(filePath, flagArgs, shell);
+    sendToTerminal(fileDir, command);
+  } catch (err) {
+    console.error('Failed to build or run Metaflow command:', err);
+    vscode.window.showErrorMessage(
+      err instanceof Error ? err.message : 'Failed to run Metaflow flow.'
+    );
+  }
+}
+
+async function spinStep(doc, editor) {
+  const funcName = findEnclosingFunction(doc, editor.selection.active.line);
   if (!funcName) {
-    vscode.window.showErrorMessage("No enclosing Python function found.");
+    vscode.window.showErrorMessage('No enclosing Python function found.');
     return;
   }
 
   const filePath = doc.fileName;
   const fileDir = path.dirname(filePath);
+  const shell = getShellType();
+  const command = `python ${quoteForTerminal(filePath, shell)} spin ${funcName}`;
+  sendToTerminal(fileDir, command);
+}
 
-  let command = '';
-  if (scriptName == 'spin_func')
-    command = `python ${filePath} spin ${funcName}`;
-  else
-    command = `python ${filePath} run`;
+async function runPythonCommand(scriptName) {
+  const editor = vscode.window.activeTextEditor;
+  const doc = validateEditorForFlowCommands(editor);
+  if (!doc) return;
 
-  // Reuse or create a single shared terminal
-  if (!sharedTerminal || sharedTerminal.exitStatus !== undefined) {
-    sharedTerminal = vscode.window.createTerminal('Metaflow Runner');
+  await doc.save();
+
+  const inspect = await inspectFlowFile(doc.fileName);
+  if (reportFlowInspectFailure(inspect)) return;
+
+  if (scriptName === 'spin_func') {
+    await spinStep(doc, editor);
+  } else {
+    await runFlow(doc, inspect);
   }
-
-  sharedTerminal.show();
-  sharedTerminal.sendText(`cd "${fileDir}"`);
-  sharedTerminal.sendText(command);
-
-  /*
-  vscode.window.showInformationMessage(
-    `${scriptName.toUpperCase()}: ${funcName} from ${path.basename(filePath)}`
-  );
-  */
 }
 
 function activate(context) {
